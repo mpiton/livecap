@@ -14,12 +14,14 @@ publish = false
 anyhow = "1.0.104"
 axum = "0.8.9"
 futures = "0.3.34"
+# livekit 0.9 does not compile with livekit-signaling 0.1.8 or later, which its requirement allows:
+# after a `cargo update`, run `cargo update -p livekit-signaling --precise 0.1.7`.
 livekit = { version = "0.9.5", features = ["rustls-tls-native-roots"] }
 livekit-api = { version = "0.9.0", default-features = false, features = ["access-token", "webhooks"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 tokio = { version = "1.53.3", features = ["full"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
 tracing = "0.1.44"

@@ -54,10 +54,12 @@ pub fn require_livekit(test: &str) -> Option<PathBuf> {
 /// A port the kernel just handed out (ephemeral range, so never one of the fixed ports other
 /// projects use on this machine), released before use.
 ///
-/// Free on every interface: `livekit-server` listens on all of them for its RTC TCP port,
-/// whatever `--bind` says, and a port only free on the loopback makes it exit at start.
+/// Free on every interface (dual-stack socket, or IPv4 alone without IPv6): `livekit-server`
+/// listens on all of them for its RTC TCP port, whatever `--bind` says, and exits at start when
+/// the port is only free on the loopback.
 pub fn free_tcp_port() -> u16 {
     std::net::TcpListener::bind("[::]:0")
+        .or_else(|_| std::net::TcpListener::bind("0.0.0.0:0"))
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
         .unwrap()
@@ -65,6 +67,7 @@ pub fn free_tcp_port() -> u16 {
 
 fn free_udp_port() -> u16 {
     std::net::UdpSocket::bind("[::]:0")
+        .or_else(|_| std::net::UdpSocket::bind("0.0.0.0:0"))
         .and_then(|s| s.local_addr())
         .map(|a| a.port())
         .unwrap()
