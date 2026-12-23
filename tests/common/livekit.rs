@@ -384,7 +384,11 @@ impl Speaker {
         .await
         .unwrap();
         let transcript = collect_topic(events, "livecap.self");
-        let source = NativeAudioSource::new(AudioSourceOptions::default(), 48_000, 1, 1000);
+        // No queue (last argument): with one, webrtc-sys frees the audio buffers before stopping the
+        // thread that reads them when the source is dropped, which corrupts the heap of the test
+        // process (livekit/rust-sdks#1862). Without it, frames must last 10 ms and the task below
+        // sets the pace.
+        let source = NativeAudioSource::new(AudioSourceOptions::default(), 48_000, 1, 0);
         let track =
             LocalAudioTrack::create_audio_track("mic", RtcAudioSource::Native(source.clone()));
         lk_room
@@ -400,7 +404,9 @@ impl Speaker {
             .unwrap();
         let tone = tokio::spawn(async move {
             let mut phase = 0f32;
+            let mut every_frame = tokio::time::interval(Duration::from_millis(10));
             loop {
+                every_frame.tick().await;
                 let samples: Vec<i16> = (0..480)
                     .map(|_| {
                         phase += 440.0 * std::f32::consts::TAU / 48_000.0;
@@ -413,9 +419,10 @@ impl Speaker {
                     num_channels: 1,
                     samples_per_channel: 480,
                 };
-                if source.capture_frame(&frame).await.is_err() {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
+                source
+                    .capture_frame(&frame)
+                    .await
+                    .expect("the source takes 10 ms frames: 480 mono samples at 48 kHz");
             }
         });
         Self {
