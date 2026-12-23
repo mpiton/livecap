@@ -386,7 +386,8 @@ impl Speaker {
         let transcript = collect_topic(events, "livecap.self");
         // No queue (last argument): with one, webrtc-sys frees the audio buffers before stopping the
         // thread that reads them when the source is dropped, which corrupts the heap of the test
-        // process (livekit/rust-sdks#1862). Without it, the task below sets the pace.
+        // process (livekit/rust-sdks#1862). Without it, frames must last 10 ms and the task below
+        // sets the pace.
         let source = NativeAudioSource::new(AudioSourceOptions::default(), 48_000, 1, 0);
         let track =
             LocalAudioTrack::create_audio_track("mic", RtcAudioSource::Native(source.clone()));
@@ -418,7 +419,10 @@ impl Speaker {
                     num_channels: 1,
                     samples_per_channel: 480,
                 };
-                source.capture_frame(&frame).await.ok();
+                source
+                    .capture_frame(&frame)
+                    .await
+                    .expect("the source takes 10 ms frames: 480 mono samples at 48 kHz");
             }
         });
         Self {
