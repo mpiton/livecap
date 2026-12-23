@@ -495,37 +495,45 @@ async fn join_refuses_a_missing_or_wrong_secret_and_a_bad_room_name() {
 }
 
 #[tokio::test]
-async fn a_refused_join_is_logged_without_the_secret_or_the_token() {
+async fn a_refused_join_is_logged_without_the_secret_the_token_or_the_room() {
     let (_azure, agent) = agent_without_livekit(&[]).await;
     let client = reqwest::Client::new();
     let url = format!("{}/rooms/room-1/join", agent.base_url);
 
+    let logged = |line: &'static str| {
+        let agent = &agent;
+        wait_until(WAIT, move || async move { agent.logs().contains(line) })
+    };
+
     let none = client.post(&url).send().await.unwrap();
     assert_eq!(none.status(), 401);
-    wait_until(WAIT, || async {
-        agent
-            .logs()
-            .contains("rejected join: no bearer secret in the request")
-    })
-    .await;
-    assert!(!agent.logs().contains("LIVECAP_JOIN_SECRET"));
+    logged("rejected join: no Authorization header").await;
 
-    let wrong = client
+    let other_scheme = client
         .post(&url)
-        .bearer_auth("not-the-shared-value")
+        .header("authorization", format!("bearer {JOIN_SECRET}"))
         .send()
         .await
         .unwrap();
-    assert_eq!(wrong.status(), 401);
-    wait_until(WAIT, || async {
-        agent
-            .logs()
-            .contains("rejected join: the bearer secret does not match LIVECAP_JOIN_SECRET")
-    })
-    .await;
+    assert_eq!(other_scheme.status(), 401);
+    logged("rejected join: the Authorization header is not a Bearer secret").await;
+    assert!(!agent.logs().contains("LIVECAP_JOIN_SECRET"));
+
+    for _ in 0..3 {
+        let wrong = client
+            .post(&url)
+            .bearer_auth("not-the-shared-value")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), 401);
+    }
+    let mismatch = "rejected join: the bearer secret does not match LIVECAP_JOIN_SECRET";
+    logged(mismatch).await;
 
     let logs = agent.logs();
-    for word in [JOIN_SECRET, "not-the-shared-value"] {
+    assert_eq!(logs.matches(mismatch).count(), 1, "not throttled:\n{logs}");
+    for word in [JOIN_SECRET, "not-the-shared-value", "room-1"] {
         assert!(!logs.contains(word), "`{word}` reached the logs:\n{logs}");
     }
 }

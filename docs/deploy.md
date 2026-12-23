@@ -89,7 +89,10 @@ livecap logs to the journal (`journalctl -u livecap@production`). At the default
 
 - Keep `RUST_LOG=info`. At `debug`, the LiveKit SDK prints whole signalling messages, including participant attributes and TURN credentials. To debug livecap itself, use `RUST_LOG=debug,livekit=info,livekit_api=info,libwebrtc=info`, which is what the tests check.
 - An Azure Speech session that ends normally logs `Azure Speech session closed session=<id>`: when the call or the speaker ends, and when the speaker switches their transcription off (`reason="transcription switched off"`, with the speaker identity). One given up after failed reconnections logs `WARN ... Azure Speech session ended` with the error instead. Neither carries content; the first proves no more of that voice goes to Microsoft.
-- A `join` refused with `401` logs `WARN ... rejected join: the bearer secret does not match LIVECAP_JOIN_SECRET`: the application and this environment hold different secrets, and its calls have no captions until they match. `rejected join: no bearer secret in the request` is a request without credentials, usually a scanner.
+- A `join` refused with `401` logs `WARN ... rejected join:` and the reason, at most one line per reason and per minute (`suppressed=<n>` counts the refusals left out since the previous line), because anyone can call this address:
+  - `the bearer secret does not match LIVECAP_JOIN_SECRET`: if the application's calls have no captions, it and this environment hold different secrets; otherwise someone else tried a secret;
+  - `the Authorization header is not a Bearer secret`: another scheme, or `bearer` in lowercase, usually a mistake in the application;
+  - `no Authorization header`: usually a scanner.
 - The LiveKit SDK logs its own reconnection attempts as `ERROR` lines during an outage; they carry no content.
 - Bound the journal's retention, for instance in `/etc/systemd/journald.conf.d/retention.conf`:
 
