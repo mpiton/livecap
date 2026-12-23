@@ -56,12 +56,18 @@ async fn join(
     let Some(secret) = state.join_secret.as_deref() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let authorized = headers
+    let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|token| constant_time_eq(token.as_bytes(), secret.as_bytes()));
-    if !authorized {
+        .and_then(|v| v.strip_prefix("Bearer "));
+    // Neither the token nor the room name is logged: the caller is not authenticated. The two
+    // messages tell a stray request from an application whose secret is out of step.
+    let Some(token) = token else {
+        warn!("rejected join: no bearer secret in the request");
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !constant_time_eq(token.as_bytes(), secret.as_bytes()) {
+        warn!("rejected join: the bearer secret does not match LIVECAP_JOIN_SECRET");
         return StatusCode::UNAUTHORIZED.into_response();
     }
     if !valid_room_name(&room) {

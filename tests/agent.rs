@@ -9,7 +9,7 @@ use std::time::Duration;
 use common::fake_speech::{Phrase, TRANSCRIPT};
 use common::fake_translator::TRANSLATION;
 use common::livekit::{
-    AgentProcess, Listener, LiveKitServer, Speaker, require_livekit, wait_until,
+    AgentProcess, JOIN_SECRET, Listener, LiveKitServer, Speaker, require_livekit, wait_until,
 };
 use common::{Azure, SPEECH_KEY, TRANSLATOR_KEY, TRANSLATOR_REGION};
 
@@ -492,6 +492,42 @@ async fn join_refuses_a_missing_or_wrong_secret_and_a_bad_room_name() {
     assert_eq!(wrong.status(), 401);
     let (status, _) = agent.join("bad%20name").await;
     assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn a_refused_join_is_logged_without_the_secret_or_the_token() {
+    let (_azure, agent) = agent_without_livekit(&[]).await;
+    let client = reqwest::Client::new();
+    let url = format!("{}/rooms/room-1/join", agent.base_url);
+
+    let none = client.post(&url).send().await.unwrap();
+    assert_eq!(none.status(), 401);
+    wait_until(WAIT, || async {
+        agent
+            .logs()
+            .contains("rejected join: no bearer secret in the request")
+    })
+    .await;
+    assert!(!agent.logs().contains("LIVECAP_JOIN_SECRET"));
+
+    let wrong = client
+        .post(&url)
+        .bearer_auth("not-the-shared-value")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(wrong.status(), 401);
+    wait_until(WAIT, || async {
+        agent
+            .logs()
+            .contains("rejected join: the bearer secret does not match LIVECAP_JOIN_SECRET")
+    })
+    .await;
+
+    let logs = agent.logs();
+    for word in [JOIN_SECRET, "not-the-shared-value"] {
+        assert!(!logs.contains(word), "`{word}` reached the logs:\n{logs}");
+    }
 }
 
 #[tokio::test]
