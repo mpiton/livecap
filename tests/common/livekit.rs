@@ -10,7 +10,8 @@ use livekit::options::TrackPublishOptions;
 use livekit::prelude::*;
 use livekit::webrtc::audio_source::native::NativeAudioSource;
 use livekit::webrtc::audio_source::{AudioSourceOptions, RtcAudioSource};
-use livekit::webrtc::prelude::AudioFrame;
+use livekit::webrtc::prelude::{AudioFrame, RtcVideoSource, VideoResolution};
+use livekit::webrtc::video_source::native::NativeVideoSource;
 use livekit_api::access_token::{AccessToken, VideoGrants};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -79,6 +80,7 @@ pub struct LiveKitServer {
     pub port: u16,
     tcp_port: u16,
     udp_port: u16,
+    metrics_port: u16,
 }
 
 impl LiveKitServer {
@@ -89,6 +91,7 @@ impl LiveKitServer {
             port: free_tcp_port(),
             tcp_port: free_tcp_port(),
             udp_port: free_udp_port(),
+            metrics_port: free_tcp_port(),
         };
         server.spawn().await;
         server
@@ -100,8 +103,8 @@ impl LiveKitServer {
 
     async fn spawn(&mut self) {
         let config = format!(
-            "port: {}\nrtc:\n  tcp_port: {}\n  udp_port: {}\n  use_external_ip: false\nlogging:\n  level: warn\n",
-            self.port, self.tcp_port, self.udp_port
+            "port: {}\nprometheus_port: {}\nrtc:\n  tcp_port: {}\n  udp_port: {}\n  use_external_ip: false\nlogging:\n  level: warn\n",
+            self.port, self.metrics_port, self.tcp_port, self.udp_port
         );
         let child = Command::new(&self.bin)
             .args(["--dev", "--bind", "127.0.0.1", "--node-ip", "127.0.0.1"])
@@ -133,6 +136,28 @@ impl LiveKitServer {
     /// Starts the server again on the same ports.
     pub async fn restart(&mut self) {
         self.spawn().await;
+    }
+
+    /// Tracks of `kind` (`AUDIO` or `VIDEO`) published now, and subscriptions to them, from the
+    /// server's own metrics: LiveKit does not tell publishers about a hidden subscriber.
+    pub async fn tracks(&self, kind: &str) -> (u64, u64) {
+        let metrics = reqwest::get(format!("http://127.0.0.1:{}/metrics", self.metrics_port))
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let count = |name: &str| {
+            metrics
+                .lines()
+                .filter(|line| line.starts_with(name) && line.contains(kind))
+                .filter_map(|line| line.rsplit(' ').next()?.parse::<u64>().ok())
+                .sum()
+        };
+        (
+            count("livekit_track_published_total{"),
+            count("livekit_track_subscribed_total{"),
+        )
     }
 
     /// Identities of the participants in `room`, hidden ones included.
@@ -366,42 +391,36 @@ pub fn token(identity: &str, room: &str, attributes: &[(&str, &str)]) -> String 
         .unwrap()
 }
 
+/// Options of the test participants: they only read data messages, so they subscribe to no track
+/// and the agent is the only possible subscriber of what a [`Speaker`] publishes.
+fn data_only() -> RoomOptions {
+    let mut options = RoomOptions::default();
+    options.auto_subscribe = false;
+    options
+}
+
 /// A participant publishing a 440 Hz tone on its microphone track, collecting its own
 /// transcript (`livecap.self`).
 pub struct Speaker {
     pub room: Room,
     pub transcript: mpsc::UnboundedReceiver<Value>,
+    source: NativeAudioSource,
     tone: JoinHandle<()>,
 }
 
 impl Speaker {
     pub async fn join(url: &str, room: &str, identity: &str, attributes: &[(&str, &str)]) -> Self {
-        let (lk_room, events) = Room::connect(
-            url,
-            &token(identity, room, attributes),
-            RoomOptions::default(),
-        )
-        .await
-        .unwrap();
+        let (lk_room, events) = Room::connect(url, &token(identity, room, attributes), data_only())
+            .await
+            .unwrap();
         let transcript = collect_topic(events, "livecap.self");
         // No queue (last argument): with one, webrtc-sys frees the audio buffers before stopping the
         // thread that reads them when the source is dropped, which corrupts the heap of the test
         // process (livekit/rust-sdks#1862). Without it, frames must last 10 ms and the task below
         // sets the pace.
         let source = NativeAudioSource::new(AudioSourceOptions::default(), 48_000, 1, 0);
-        let track =
-            LocalAudioTrack::create_audio_track("mic", RtcAudioSource::Native(source.clone()));
-        lk_room
-            .local_participant()
-            .publish_track(
-                LocalTrack::Audio(track),
-                TrackPublishOptions {
-                    source: TrackSource::Microphone,
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap();
+        publish_audio(&lk_room, &source, TrackSource::Microphone).await;
+        let tone_source = source.clone();
         let tone = tokio::spawn(async move {
             let mut phase = 0f32;
             let mut every_frame = tokio::time::interval(Duration::from_millis(10));
@@ -419,7 +438,7 @@ impl Speaker {
                     num_channels: 1,
                     samples_per_channel: 480,
                 };
-                source
+                tone_source
                     .capture_frame(&frame)
                     .await
                     .expect("the source takes 10 ms frames: 480 mono samples at 48 kHz");
@@ -428,8 +447,46 @@ impl Speaker {
         Self {
             room: lk_room,
             transcript,
+            source,
             tone,
         }
+    }
+
+    /// Publishes a camera track (black frames, 10 per second).
+    pub async fn publish_camera(&self) {
+        let resolution = VideoResolution {
+            width: 320,
+            height: 180,
+        };
+        let source = NativeVideoSource::new(resolution, false);
+        let track = LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(source));
+        self.room
+            .local_participant()
+            .publish_track(
+                LocalTrack::Video(track),
+                TrackPublishOptions {
+                    source: TrackSource::Camera,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    /// Unpublishes the microphone and publishes it again, as after a device change.
+    pub async fn republish_microphone(&self) {
+        let local = self.room.local_participant();
+        for (sid, publication) in local.track_publications() {
+            if publication.source() == TrackSource::Microphone {
+                local.unpublish_track(&sid).await.unwrap();
+            }
+        }
+        publish_audio(&self.room, &self.source, TrackSource::Microphone).await;
+    }
+
+    /// Publishes the sound of a shared screen (the same tone as the microphone).
+    pub async fn share_screen_sound(&self) {
+        publish_audio(&self.room, &self.source, TrackSource::ScreenshareAudio).await;
     }
 
     /// Next message of the speaker's own transcript, or `None` after `timeout`.
@@ -446,6 +503,21 @@ impl Speaker {
     }
 }
 
+async fn publish_audio(room: &Room, source: &NativeAudioSource, from: TrackSource) {
+    let track =
+        LocalAudioTrack::create_audio_track("audio", RtcAudioSource::Native(source.clone()));
+    room.local_participant()
+        .publish_track(
+            LocalTrack::Audio(track),
+            TrackPublishOptions {
+                source: from,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+}
+
 /// A participant collecting what arrives on a data topic.
 pub struct Listener {
     pub room: Room,
@@ -454,10 +526,9 @@ pub struct Listener {
 
 impl Listener {
     pub async fn join(url: &str, room: &str, identity: &str, topic: &'static str) -> Self {
-        let (lk_room, events) =
-            Room::connect(url, &token(identity, room, &[]), RoomOptions::default())
-                .await
-                .unwrap();
+        let (lk_room, events) = Room::connect(url, &token(identity, room, &[]), data_only())
+            .await
+            .unwrap();
         let captions = collect_topic(events, topic);
         Self {
             room: lk_room,
