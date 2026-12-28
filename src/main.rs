@@ -12,16 +12,21 @@ use livecap::server;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 
+/// Log filter used without `RUST_LOG`. libwebrtc prints about ten warnings per room joined that say
+/// nothing about livecap (audio statistics, IPv6 STUN lookups), so only its errors are kept.
+const DEFAULT_LOG_FILTER: &str = "info,libwebrtc=error";
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER)),
         )
         .init();
 
     // Several TLS backends are linked in (LiveKit, Azure, HTTP): pick one explicitly.
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {

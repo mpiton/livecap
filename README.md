@@ -18,7 +18,7 @@ listener ◄──captions──┴── data message ─┘
 
 ## Status
 
-Young, but meant for production (v0.2.3): v0.2 moved to Azure AI Speech (configurable region, `francecentral` by default) and Azure Translator, with several locales per speaker, suspect finals kept from listeners, a `join` that answers only once the agent is in the room, a room cap, a graceful stop and recovery from LiveKit and Azure outages. CI runs every change against a fake Azure AI Speech, a fake Azure Translator and a local `livekit-server --dev`. Tagged releases publish a Linux x86_64 binary; see [docs/deploy.md](docs/deploy.md) to run it with systemd and Caddy. Expect breaking changes before 1.0.
+Young, but meant for production (v0.2.4): v0.2 moved to Azure AI Speech (configurable region, `francecentral` by default) and Azure Translator, with several locales per speaker, suspect finals kept from listeners, a `join` that answers only once the agent is in the room, a room cap, a graceful stop and recovery from LiveKit and Azure outages. CI runs every change against a fake Azure AI Speech, a fake Azure Translator and a local `livekit-server --dev`. Tagged releases publish a Linux x86_64 binary; see [docs/deploy.md](docs/deploy.md) to run it with systemd and Caddy. Expect breaking changes before 1.0.
 
 ## How it works
 
@@ -47,7 +47,7 @@ The application can stop the transcription of a participant's voice during a cal
 ### Stopping and outages
 
 - On **SIGTERM** (or Ctrl-C) the agent drains: `join` answers `503 {"error":"draining"}`, `/health` reports `"status":"draining"`, and the calls in progress go on until they end or `LIVECAP_DRAIN_TIMEOUT_SECS` (2 hours by default) runs out. It then leaves the remaining rooms, ends their Azure connections and exits with status 0. A second signal skips the wait. Give the service manager a longer stop timeout than the drain (see [docs/deploy.md](docs/deploy.md)).
-- When the connection to LiveKit drops, the LiveKit SDK resumes it for about 45 seconds; past that the agent reconnects to the room itself, with a growing delay (1, 2, 4, 8 then 15 seconds, ten attempts), as long as the room exists. Each outage starts counting from zero. A room found gone three times in a row, or a room nobody comes back to within 20 seconds, is given up without logging errors.
+- When the connection to LiveKit drops, the LiveKit SDK tries to resume it for up to a minute; past that the agent reconnects to the room itself, with a growing delay (1, 2, 4, 8 then 15 seconds, ten attempts), as long as the room exists. Each outage starts counting from zero. A room found gone three times in a row, or a room nobody comes back to within 20 seconds, is given up without logging errors.
 
 Besides, short utterances that speech models typically invent on silence ("Thank you.", "Merci.", "T-Series"…) are flagged `suspect` and never sent to listeners.
 
@@ -114,7 +114,7 @@ cargo run --release -- join my-room     # or join one room and exit when it empt
 | `LIVECAP_AGENT_IDENTITY` | `livecap` | identity of the hidden participant |
 | `LIVECAP_LANG_ATTRIBUTE`, `LIVECAP_TARGET_ATTRIBUTE` | `livecap.lang`, `livecap.target` | attribute names |
 | `LIVECAP_TRANSCRIBE_ATTRIBUTE` | `livecap.transcribe` | attribute switching a voice's transcription: `on` or absent, transcribed; anything else, `off` included, not |
-| `RUST_LOG` | `info` | log filter |
+| `RUST_LOG` | `info,libwebrtc=error` | log filter |
 
 ### HTTP API
 
@@ -127,7 +127,7 @@ cargo run --release -- join my-room     # or join one room and exit when it empt
 - `GET /health` answers `200` with the version and the load, never a room name:
 
   ```json
-  { "status": "ok", "version": "0.2.3", "rooms": 1, "sessions": 2, "maxRooms": 15 }
+  { "status": "ok", "version": "0.2.4", "rooms": 1, "sessions": 2, "maxRooms": 15 }
   ```
 
   `status` is `draining` once the agent is stopping.

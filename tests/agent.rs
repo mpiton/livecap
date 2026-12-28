@@ -867,14 +867,14 @@ async fn the_agent_reconnects_itself_after_an_outage_longer_than_the_sdk_retries
         call(&livekit, &agent, "long", &[("livecap.lang", "en-US")]).await;
     assert!(listener.next(WAIT).await.is_some(), "no caption arrived");
 
-    // The LiveKit SDK gives up after about 45 s of retries; the agent keeps the room and
-    // reconnects on its own once the server is back.
+    // The LiveKit SDK starts its last attempt 44 to 52 s into the outage and none after 60 s; the
+    // agent keeps the room and reconnects on its own once the server is back.
     let (speaker, mut listener) = outage(
         &mut livekit,
         speaker,
         listener,
         "long",
-        Duration::from_secs(55),
+        Duration::from_secs(65),
     )
     .await;
     let caption = listener.next(Duration::from_secs(60)).await;

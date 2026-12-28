@@ -35,8 +35,8 @@ pub const JOIN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Timeout of one call to LiveKit's server API.
 const LIVEKIT_API_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Reconnection attempts after the LiveKit SDK gave up on a connection (it retries for about
-/// 45 s itself). With [`reconnect_delay`] they span about two minutes.
+/// Reconnection attempts after the LiveKit SDK gave up on a connection (it retries for up to
+/// a minute itself). With [`reconnect_delay`] they span about two minutes.
 const RECONNECT_ATTEMPTS: u32 = 10;
 /// Consecutive checks finding the room gone before the agent stops trying. More than one, so a
 /// room that is being recreated by people reconnecting is not given up on.

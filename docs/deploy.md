@@ -85,9 +85,9 @@ The application calls `POST https://<address>/rooms/{room}/join` with `Authoriza
 
 ## Logs
 
-livecap logs to the journal (`journalctl -u livecap@production`). At the default `RUST_LOG=info` it logs room names, participant identities, Azure session and connection ids, locales, counts and errors. It never logs what people say: no transcript, no translation, no attribute value it refuses, no key. An integration test (`no_text_and_no_key_reach_the_logs`) runs a call and searches the captured logs for the caption text and the keys.
+livecap logs to the journal (`journalctl -u livecap@production`). At the default `RUST_LOG=info,libwebrtc=error` it logs room names, participant identities, Azure session and connection ids, locales, counts and errors. It never logs what people say: no transcript, no translation, no attribute value it refuses, no key. An integration test (`no_text_and_no_key_reach_the_logs`) runs a call and searches the captured logs for the caption text and the keys.
 
-- Keep `RUST_LOG=info`. At `debug`, the LiveKit SDK prints whole signalling messages, including participant attributes and TURN credentials. To debug livecap itself, use `RUST_LOG=debug,livekit=info,livekit_api=info,libwebrtc=info`, which is what the tests check.
+- Keep `RUST_LOG=info,libwebrtc=error`. With `info` alone, libwebrtc adds about ten harmless warnings per room joined (since livekit 0.11). At `debug`, the LiveKit SDK prints whole signalling messages, including participant attributes and TURN credentials. To debug livecap itself, use `RUST_LOG=debug,livekit=info,livekit_api=info,libwebrtc=info`, which is what the tests check.
 - An Azure Speech session that ends normally logs `Azure Speech session closed session=<id>`: when the call or the speaker ends, and when the speaker switches their transcription off (`reason="transcription switched off"`, with the speaker identity). One given up after failed reconnections logs `WARN ... Azure Speech session ended` with the error instead. Neither carries content; the first proves no more of that voice goes to Microsoft.
 - A `join` refused with `401` logs `WARN ... rejected join:` and the reason, at most one line per reason and per minute (`suppressed=<n>` counts the refusals left out since the previous line), because anyone can call this address:
   - `the bearer secret does not match LIVECAP_JOIN_SECRET`: if the application's calls have no captions, it and this environment hold different secrets; otherwise someone else tried a secret;
@@ -115,6 +115,8 @@ sudo livecap-update preprod v0.2.0
 
 It downloads the binary and its checksum file, refuses the binary if the SHA-256 does not match (nothing is installed), puts it in `/opt/livecap/<environment>/releases/<tag>/`, switches the `current` symlink atomically, keeps the last three releases, and runs `systemctl restart --no-block livecap@<environment>`. The restart is a graceful stop: the running agent finishes its calls (up to two hours) before the new version starts on the same port, and meanwhile answers `503 draining` to new joins. Update `preprod` first, check `/health` reports the new version, then `production`, preferably at a quiet hour.
 
+From v0.2.4, set `RUST_LOG=info,libwebrtc=error` in `/etc/livecap/<environment>.env` before updating: that file overrides the default filter, and `info` alone logs harmless libwebrtc warnings for every room. Earlier versions accept this value too, so a rollback needs no change.
+
 The checksum guards against a corrupted or truncated download; it comes from the same release as the binary, so trust rests on the GitHub repository and its release workflow.
 
 ### Rolling back
@@ -131,5 +133,5 @@ sudo systemctl restart --no-block livecap@production
 - [ ] Two users `livecap-preprod` and `livecap-production`, two `/etc/livecap/*.env` files in mode 0600, each with its own LiveKit and Azure keys and its own port.
 - [ ] `livecap@preprod` and `livecap@production` enabled; `systemctl show -p Restart,TimeoutStopUSec livecap@production` shows `Restart=always` and a stop timeout above the drain timeout.
 - [ ] Caddy serves one address per environment over HTTPS, without access logs; `/health` answers through it.
-- [ ] `RUST_LOG=info` in both environment files; journal retention bounded.
+- [ ] `RUST_LOG=info,libwebrtc=error` in both environment files; journal retention bounded.
 - [ ] Azure data retention: real-time transcription keeps neither audio nor text and livecap never sets `storeAudio`; the Speech and Translator resources are in the expected region, and no logging is turned on in their settings.
