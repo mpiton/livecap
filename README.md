@@ -47,7 +47,7 @@ The application can stop the transcription of a participant's voice during a cal
 ### Stopping and outages
 
 - On **SIGTERM** (or Ctrl-C) the agent drains: `join` answers `503 {"error":"draining"}`, `/health` reports `"status":"draining"`, and the calls in progress go on until they end or `LIVECAP_DRAIN_TIMEOUT_SECS` (2 hours by default) runs out. It then leaves the remaining rooms, ends their Azure connections and exits with status 0. A second signal skips the wait. Give the service manager a longer stop timeout than the drain (see [docs/deploy.md](docs/deploy.md)).
-- When the connection to LiveKit drops, the LiveKit SDK resumes it for about 45 seconds; past that the agent reconnects to the room itself, with a growing delay (1, 2, 4, 8 then 15 seconds, ten attempts), as long as the room exists. Each outage starts counting from zero. A room found gone three times in a row, or a room nobody comes back to within 20 seconds, is given up without logging errors.
+- When the connection to LiveKit drops, the LiveKit SDK tries to resume it for up to a minute; past that the agent reconnects to the room itself, with a growing delay (1, 2, 4, 8 then 15 seconds, ten attempts), as long as the room exists. Each outage starts counting from zero. A room found gone three times in a row, or a room nobody comes back to within 20 seconds, is given up without logging errors.
 
 Besides, short utterances that speech models typically invent on silence ("Thank you.", "Merci.", "T-Series"…) are flagged `suspect` and never sent to listeners.
 

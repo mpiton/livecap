@@ -115,6 +115,8 @@ sudo livecap-update preprod v0.2.0
 
 It downloads the binary and its checksum file, refuses the binary if the SHA-256 does not match (nothing is installed), puts it in `/opt/livecap/<environment>/releases/<tag>/`, switches the `current` symlink atomically, keeps the last three releases, and runs `systemctl restart --no-block livecap@<environment>`. The restart is a graceful stop: the running agent finishes its calls (up to two hours) before the new version starts on the same port, and meanwhile answers `503 draining` to new joins. Update `preprod` first, check `/health` reports the new version, then `production`, preferably at a quiet hour.
 
+From v0.2.4, set `RUST_LOG=info,libwebrtc=error` in `/etc/livecap/<environment>.env` before updating: that file overrides the default filter, and `info` alone logs harmless libwebrtc warnings for every room. Earlier versions accept this value too, so a rollback needs no change.
+
 The checksum guards against a corrupted or truncated download; it comes from the same release as the binary, so trust rests on the GitHub repository and its release workflow.
 
 ### Rolling back
