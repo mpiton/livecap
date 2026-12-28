@@ -431,7 +431,7 @@ impl Agent {
         })
         .to_jwt()
         .context("cannot sign the agent token")?;
-        // Otherwise LiveKit sends every track, cameras included: see `subscribe_to_audio`.
+        // Otherwise LiveKit sends every track, cameras included: see `subscribe_to_voice`.
         let mut options = RoomOptions::default();
         options.auto_subscribe = false;
         Room::connect(&self.config.livekit_url, &token, options)
@@ -530,10 +530,10 @@ impl Agent {
                     participants_with_tracks,
                 } => {
                     for (_, publications) in &participants_with_tracks {
-                        publications.iter().for_each(subscribe_to_audio);
+                        publications.iter().for_each(subscribe_to_voice);
                     }
                 }
-                RoomEvent::TrackPublished { publication, .. } => subscribe_to_audio(&publication),
+                RoomEvent::TrackPublished { publication, .. } => subscribe_to_voice(&publication),
                 RoomEvent::TrackSubscribed {
                     track: RemoteTrack::Audio(track),
                     participant,
@@ -598,7 +598,7 @@ impl Agent {
                         participant
                             .track_publications()
                             .values()
-                            .for_each(subscribe_to_audio);
+                            .for_each(subscribe_to_voice);
                     }
                     // A full reconnection recreates the room if it was gone: nobody may come.
                     alone_until = alone_deadline(&room);
@@ -926,12 +926,17 @@ fn encode(event: &CaptionEvent, speaker: &str, lang: &str) -> Option<Vec<u8>> {
     serde_json::to_vec(&to_payload(event, speaker, lang)).ok()
 }
 
-/// Asks LiveKit for the track of `publication` if it is audio and not received yet.
+/// Asks LiveKit for the track of `publication` if it is a voice and not received yet.
 ///
-/// The agent needs no image: it leaves the cameras and the shared screens unsubscribed, so
-/// LiveKit never sends them to it.
-fn subscribe_to_audio(publication: &RemoteTrackPublication) {
-    if publication.kind() == TrackKind::Audio && !publication.is_subscribed() {
+/// The agent leaves the cameras and the shared screens unsubscribed, so LiveKit never sends them
+/// to it. The sound of a shared screen is left out too: a participant has one captioned track, and
+/// it would take the place of their microphone. Other sources are kept, `Unknown` included, which
+/// is what a publisher that does not name its microphone reports.
+fn subscribe_to_voice(publication: &RemoteTrackPublication) {
+    if publication.kind() == TrackKind::Audio
+        && publication.source() != TrackSource::ScreenshareAudio
+        && !publication.is_subscribed()
+    {
         publication.set_subscribed(true);
     }
 }

@@ -23,7 +23,7 @@ Young, but meant for production (v0.2.5): v0.2 moved to Azure AI Speech (configu
 ## How it works
 
 1. Something tells the agent to join a room: a signed LiveKit webhook (`participant_joined`), or `POST /rooms/{room}/join` with a shared secret.
-2. The agent subscribes to the audio tracks only: LiveKit never sends it a camera or a shared screen. For every audio track, it reads two **participant attributes** set in that participant's access token:
+2. The agent subscribes to the voices only: LiveKit never sends it a camera, a shared screen or the sound of one. For every voice, it reads two **participant attributes** set in that participant's access token:
    - `livecap.lang`: the [Azure locale](https://learn.microsoft.com/azure/ai-services/speech-service/language-support?tabs=stt) the participant speaks (e.g. `fr-FR`), or a comma-separated list of at most 10 locales they mix (e.g. `fr-FR,en-US`): with more than one, Azure detects the language continuously, among those locales only;
    - `livecap.target`: the language the *other* participant reads, as a [Translator code](https://learn.microsoft.com/azure/ai-services/translator/language-support) (`fr`, `zh-Hans`) or a locale (`fr-FR`) (optional; absent means no translation).
 

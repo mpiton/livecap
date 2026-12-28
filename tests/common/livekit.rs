@@ -419,7 +419,7 @@ impl Speaker {
         // process (livekit/rust-sdks#1862). Without it, frames must last 10 ms and the task below
         // sets the pace.
         let source = NativeAudioSource::new(AudioSourceOptions::default(), 48_000, 1, 0);
-        publish_microphone(&lk_room, &source).await;
+        publish_audio(&lk_room, &source, TrackSource::Microphone).await;
         let tone_source = source.clone();
         let tone = tokio::spawn(async move {
             let mut phase = 0f32;
@@ -477,11 +477,16 @@ impl Speaker {
     pub async fn republish_microphone(&self) {
         let local = self.room.local_participant();
         for (sid, publication) in local.track_publications() {
-            if publication.kind() == TrackKind::Audio {
+            if publication.source() == TrackSource::Microphone {
                 local.unpublish_track(&sid).await.unwrap();
             }
         }
-        publish_microphone(&self.room, &self.source).await;
+        publish_audio(&self.room, &self.source, TrackSource::Microphone).await;
+    }
+
+    /// Publishes the sound of a shared screen (the same tone as the microphone).
+    pub async fn share_screen_sound(&self) {
+        publish_audio(&self.room, &self.source, TrackSource::ScreenshareAudio).await;
     }
 
     /// Next message of the speaker's own transcript, or `None` after `timeout`.
@@ -498,13 +503,14 @@ impl Speaker {
     }
 }
 
-async fn publish_microphone(room: &Room, source: &NativeAudioSource) {
-    let track = LocalAudioTrack::create_audio_track("mic", RtcAudioSource::Native(source.clone()));
+async fn publish_audio(room: &Room, source: &NativeAudioSource, from: TrackSource) {
+    let track =
+        LocalAudioTrack::create_audio_track("audio", RtcAudioSource::Native(source.clone()));
     room.local_participant()
         .publish_track(
             LocalTrack::Audio(track),
             TrackPublishOptions {
-                source: TrackSource::Microphone,
+                source: from,
                 ..Default::default()
             },
         )
