@@ -99,6 +99,48 @@ async fn the_speaker_reads_partials_and_finals_on_the_self_topic() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_agent_receives_the_microphones_and_never_the_cameras() {
+    let Some(bin) = require_livekit("the_agent_receives_the_microphones_and_never_the_cameras")
+    else {
+        return;
+    };
+    let _serial = common::LIVEKIT_LOCK.lock().await;
+    let livekit = LiveKitServer::start(bin).await;
+    let azure = Azure::start().await;
+    let agent = AgentProcess::start(&livekit.url(), &azure, &[]).await;
+    let attributes = [("livecap.lang", "en-US")];
+
+    // Someone already there with their camera on when the agent joins.
+    let mut early = Speaker::join(&livekit.url(), "cameras", "early", &attributes).await;
+    early.publish_camera().await;
+    assert_eq!(agent.join("cameras").await.0, 200);
+    assert!(
+        early.next_transcript(WAIT).await.is_some(),
+        "early: no text"
+    );
+
+    // Someone who joins later, then turns their camera on.
+    let mut late = Speaker::join(&livekit.url(), "cameras", "late", &attributes).await;
+    late.publish_camera().await;
+    assert!(late.next_transcript(WAIT).await.is_some(), "late: no text");
+
+    // A microphone published again is a new track.
+    let connections = azure.speech.connections().len();
+    late.republish_microphone().await;
+    wait_until(WAIT, || async {
+        azure.speech.connections().len() > connections
+    })
+    .await;
+
+    // Longer than a subscription takes.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(livekit.tracks("AUDIO").await, (2, 2), "microphones");
+    assert_eq!(livekit.tracks("VIDEO").await, (2, 0), "cameras");
+    early.leave().await;
+    late.leave().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn no_text_and_no_key_reach_the_logs() {
     let Some(bin) = require_livekit("no_text_and_no_key_reach_the_logs") else {
         return;
@@ -852,6 +894,45 @@ async fn a_room_gone_after_an_outage_stops_the_retries_without_errors() {
         "the agent keeps logging:\n{}",
         &agent.logs()[after..]
     );
+}
+
+/// The SDK then announces the tracks of the people already back while it still holds its former
+/// session, where a subscription request is lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn captions_resume_when_people_are_back_before_the_agent() {
+    let Some(bin) = require_livekit("captions_resume_when_people_are_back_before_the_agent") else {
+        return;
+    };
+    let _serial = common::LIVEKIT_LOCK.lock().await;
+    let mut livekit = LiveKitServer::start(bin).await;
+    let azure = Azure::start().await;
+    let agent = AgentProcess::start(&livekit.url(), &azure, &[]).await;
+    let (speaker, mut listener) =
+        call(&livekit, &agent, "first-back", &[("livecap.lang", "en-US")]).await;
+    assert!(listener.next(WAIT).await.is_some(), "no caption arrived");
+
+    // By then the SDK waits several seconds between two attempts: people come back in between.
+    let (speaker, mut listener) = outage(
+        &mut livekit,
+        speaker,
+        listener,
+        "first-back",
+        Duration::from_secs(10),
+    )
+    .await;
+    speaker.publish_camera().await;
+    let caption = listener.next(Duration::from_secs(60)).await;
+    let logs = agent.logs();
+    assert!(caption.is_some(), "no caption after the outage:\n{logs}");
+    assert!(
+        !logs.contains("back in the room"),
+        "the SDK was expected to reconnect, not the agent:\n{logs}"
+    );
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(livekit.tracks("AUDIO").await, (1, 1), "microphone");
+    assert_eq!(livekit.tracks("VIDEO").await, (1, 0), "camera");
+    speaker.leave().await;
+    listener.leave().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -18,12 +18,12 @@ listener ◄──captions──┴── data message ─┘
 
 ## Status
 
-Young, but meant for production (v0.2.4): v0.2 moved to Azure AI Speech (configurable region, `francecentral` by default) and Azure Translator, with several locales per speaker, suspect finals kept from listeners, a `join` that answers only once the agent is in the room, a room cap, a graceful stop and recovery from LiveKit and Azure outages. CI runs every change against a fake Azure AI Speech, a fake Azure Translator and a local `livekit-server --dev`. Tagged releases publish a Linux x86_64 binary; see [docs/deploy.md](docs/deploy.md) to run it with systemd and Caddy. Expect breaking changes before 1.0.
+Young, but meant for production (v0.2.5): v0.2 moved to Azure AI Speech (configurable region, `francecentral` by default) and Azure Translator, with several locales per speaker, suspect finals kept from listeners, a `join` that answers only once the agent is in the room, a room cap, a graceful stop and recovery from LiveKit and Azure outages. CI runs every change against a fake Azure AI Speech, a fake Azure Translator and a local `livekit-server --dev`. Tagged releases publish a Linux x86_64 binary; see [docs/deploy.md](docs/deploy.md) to run it with systemd and Caddy. Expect breaking changes before 1.0.
 
 ## How it works
 
 1. Something tells the agent to join a room: a signed LiveKit webhook (`participant_joined`), or `POST /rooms/{room}/join` with a shared secret.
-2. For every audio track it subscribes to, the agent reads two **participant attributes** set in that participant's access token:
+2. The agent subscribes to the audio tracks only: LiveKit never sends it a camera or a shared screen. For every audio track, it reads two **participant attributes** set in that participant's access token:
    - `livecap.lang`: the [Azure locale](https://learn.microsoft.com/azure/ai-services/speech-service/language-support?tabs=stt) the participant speaks (e.g. `fr-FR`), or a comma-separated list of at most 10 locales they mix (e.g. `fr-FR,en-US`): with more than one, Azure detects the language continuously, among those locales only;
    - `livecap.target`: the language the *other* participant reads, as a [Translator code](https://learn.microsoft.com/azure/ai-services/translator/language-support) (`fr`, `zh-Hans`) or a locale (`fr-FR`) (optional; absent means no translation).
 
@@ -127,7 +127,7 @@ cargo run --release -- join my-room     # or join one room and exit when it empt
 - `GET /health` answers `200` with the version and the load, never a room name:
 
   ```json
-  { "status": "ok", "version": "0.2.4", "rooms": 1, "sessions": 2, "maxRooms": 15 }
+  { "status": "ok", "version": "0.2.5", "rooms": 1, "sessions": 2, "maxRooms": 15 }
   ```
 
   `status` is `draining` once the agent is stopping.
